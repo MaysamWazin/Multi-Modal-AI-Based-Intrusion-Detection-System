@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Engelli IP'ler{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3"><h1 class="h4 mb-0">Engellenen IP Adresleri</h1>
+  <span class="d-flex gap-2"><a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='engelliler', fmt='xlsx') }}">Excel</a>
+  <a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='engelliler', fmt='csv') }}">CSV</a></span></div>
+<div class="card mb-3"><div class="card-body">
+  <form method="post" class="row g-2 align-items-end">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="col-md-3"><label class="form-label small">IP adresi</label><input name="ip" class="form-control form-control-sm" placeholder="203.0.113.10" required></div>
+    <div class="col-md-2"><label class="form-label small">Süre (dk)</label><input name="minutes" type="number" min="1" value="60" class="form-control form-control-sm"></div>
+    <div class="col-md-5"><label class="form-label small">Neden</label><input name="reason" class="form-control form-control-sm" placeholder="manuel engelleme"></div>
+    <div class="col-md-2"><button class="btn btn-sm btn-danger w-100">Engelle</button></div>
+  </form>
+</div></div>
+{% set n_active = rows | selectattr('active') | list | length %}
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span>Aktif engel: <strong>{{ n_active }}</strong> · Toplam kayıt: {{ rows | length }}</span>
+    <label class="form-check small mb-0"><input type="checkbox" class="form-check-input" id="onlyActive"> Sadece aktif engelleri göster</label>
+  </div>
+  <div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr><th>IP</th><th>Durum</th><th>Engellenme</th><th>Bitiş</th><th>Neden</th><th>Engelleyen</th><th>Güvenlik duvarı</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'row-aktif' if r.active else 'row-pasif' }}">
+        <td class="mono">{{ r.ip }}</td>
+        <td>{% if r.active %}<span class="badge text-bg-danger">engelli</span>{% else %}<span class="badge text-bg-light">pasif</span>{% endif %}</td>
+        <td class="mono text-nowrap">{{ r.blocked_at.replace('T',' ') }}</td>
+        <td class="mono text-nowrap">{{ (r.expires_at or '-').replace('T',' ') }}</td>
+        <td>{{ r.reason }}</td><td>{{ r.blocked_by }}</td>
+        <td><details class="cmd"><summary>Komutu göster</summary><code>{{ r.command }}</code></details></td>
+        <td>{% if r.active %}
+          <form method="post" action="{{ url_for('views.unblock', ip=r.ip) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-secondary py-0">Kaldır</button></form>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="text-secondary p-3">Engellenmiş IP yok.</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const cb = document.getElementById('onlyActive');
+  const apply = () => document.querySelectorAll('tr.row-pasif').forEach(tr => tr.style.display = cb.checked ? 'none' : '');
+  try { cb.checked = localStorage.getItem('zekiids.onlyActive') === '1'; } catch (e) {}
+  cb.addEventListener('change', () => { try { localStorage.setItem('zekiids.onlyActive', cb.checked ? '1' : '0'); } catch (e) {} apply(); });
+  apply();
+})();
+</script>
+{% endblock %}

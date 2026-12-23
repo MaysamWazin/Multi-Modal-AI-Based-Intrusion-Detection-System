@@ -1,328 +1,112 @@
-# 🛡️ Intelligent IDS - Akıllı Saldırı Tespit Sistemi
+# Multi-Modal AI-Based Intrusion Detection & Prevention System
 
-**Multi-Source Intelligent Intrusion Detection System**
+![CI](https://github.com/MaysamWazin/Multi-Modal-AI-Based-Intrusion-Detection-System/actions/workflows/ci.yml/badge.svg)
 
-Bu proje, veri kaynağından bağımsız, akıllı bir saldırı tespit sistemi (IDS) sunar. Sistem, canlı Wi-Fi trafiği, CSV dataset'leri ve CSV replay modlarını destekleyerek, offline training ve online inference mimarisi ile çalışır.
+A prototype **network intrusion detection and prevention system** that combines signature rules, anomaly
+detection and machine-learning models behind one decision engine, with a SOC-style web console.
 
----
+- **Detects** attacks in network flows (UNSW-NB15 features), live traffic captured from the network card, and log files
+- **Classifies** the attack type (DoS, Exploits, Reconnaissance, Backdoor, …) and assigns a severity level
+- **Responds** with alerts, notifications and (optional) automatic firewall blocking of the source IP
+- **Explains** every decision: which layer fired (rule / AI / anomaly), the risk score and the MITRE ATT&CK technique
 
-## 📋 İçindekiler
+> Detailed Turkish user guide: [docs/KULLANIM_TR.md](docs/KULLANIM_TR.md)
 
-- [Özellikler](#özellikler)
-- [Mimari](#mimari)
-- [Kurulum](#kurulum)
-- [Kullanım](#kullanım)
-- [Akademik Değerlendirme](#akademik-değerlendirme)
-- [Proje Yapısı](#proje-yapısı)
-- [Teknik Detaylar](#teknik-detaylar)
-
----
-
-## ✨ Özellikler
-
-### 🎯 Ana Özellikler
-
-- **Multi-Source Architecture**: Canlı trafik, CSV dataset ve CSV replay desteği
-- **Intelligent Core Engine**: Feature Engineering → Time-Series Buffer → ML/DL Inference → Decision Engine pipeline
-- **Hybrid ML/DL Approach**: RandomForest (ML) + CNN-LSTM (Deep Learning) ensemble
-- **Real-time Dashboard**: Modern, responsive web arayüzü
-- **Academic Metrics**: Accuracy, Precision, Recall, F1 Score hesaplama
-- **Rule-based Detection**: Port scan, SYN flood, DDoS tespiti
-- **Attack Classification**: Saldırı tipi belirleme ve severity seviyesi
-
-### 🔄 Çalışma Modları
-
-1. **LIVE Mode**: Canlı Wi-Fi trafik dinleme ve analiz
-2. **DATASET Mode**: CSV test verisi üzerinden offline değerlendirme
-3. **REPLAY Mode**: CSV verisini canlı simülasyon olarak oynatma
-
----
-
-## 🏗️ Mimari
-
-### Veri Kaynağından Bağımsız Mimari
-
+## Architecture
 ```
-┌─────────────────────────────────────────────────────────┐
-│              Data Source Layer                           │
-├─────────────────────────────────────────────────────────┤
-│  Live Wi-Fi  │  CSV Dataset  │  CSV Replay             │
-└─────────────────────────────────────────────────────────┘
-                        ↓
-┌─────────────────────────────────────────────────────────┐
-│           Normalized Flow Format                         │
-│     (Tek ve ortak flow/feature formatı)                 │
-└─────────────────────────────────────────────────────────┘
-                        ↓
-┌─────────────────────────────────────────────────────────┐
-│         Intelligent Core Engine                          │
-├─────────────────────────────────────────────────────────┤
-│  1. Feature Engineering                                 │
-│  2. Time-Series Buffer                                  │
-│  3. ML Inference (RandomForest)                         │
-│  4. DL Inference (CNN-LSTM)                             │
-│  5. Anomaly Detection                                   │
-│  6. Rule Engine                                         │
-│  7. Decision Engine                                     │
-└─────────────────────────────────────────────────────────┘
-                        ↓
-┌─────────────────────────────────────────────────────────┐
-│              Decision Output                             │
-│  • is_attack                                            │
-│  • attack_type                                          │
-│  • confidence                                           │
-│  • severity                                             │
-│  • explanation                                          │
-└─────────────────────────────────────────────────────────┘
+ Data sources                 Detection layers                         Response & UI
+ ─────────────                ───────────────────────────              ─────────────────────────────
+ UNSW-NB15 dataset   ─┐       Rule engine (signatures):                Decision engine → risk score
+ Live capture (Npcap) ├─►     PortScan, HostSweep, SynFlood,    ─┐     Alerts + Windows / phone notifications
+ Log files (SSH, web) ─┘      IcmpFlood, BruteForce, SuspiciousPort│     Firewall rule (netsh / iptables, dry-run default)
+                              ML models: DT, RF, XGBoost,          ├─►  SQLite: detections, alerts, blocked IPs, audit log
+                              LightGBM, MLP, CNN-LSTM, Ensemble    │     Flask SOC console (admin / observer roles)
+                              Isolation Forest (learns YOUR network)┘    REST API for SIEM integration
 ```
 
-### CNN-LSTM Model Mimarisi
+Why several layers? Rules are precise and explainable for scans and floods; ML models generalise to
+content-based attacks (Exploits, Generic); the Isolation Forest adapts to the local network, because a model trained
+on lab data alone is unreliable on a real network (domain shift). In live mode an AI alert requires **both** the
+anomaly model and the classifier to agree, which reduces false positives.
 
-```
-Input (time_steps, features)
-    ↓
-Conv1D (64 filters, kernel=3) → BatchNorm → Dropout
-    ↓
-Conv1D (128 filters, kernel=5) → BatchNorm → Dropout
-    ↓
-Conv1D (128 filters, kernel=3) → BatchNorm
-    ↓
-    ├─→ GlobalMaxPooling1D ──┐
-    │                         │
-    └─→ LSTM (128) ───────────┼─→ Feature Fusion
-         ↓                     │
-    LSTM (64) ─────────────────┘
-         ↓
-    Dense (128) → BatchNorm → Dropout
-         ↓
-    Dense (64) → Dropout
-         ↓
-    Output (sigmoid)
-```
+## Results on UNSW-NB15 (official train/test split, 82,332 test flows)
 
----
+**Binary (normal vs attack)** – best models:
 
-## 🚀 Kurulum
+| Model | Accuracy | Precision | Recall | F1 | ROC-AUC | False-positive rate |
+|---|---|---|---|---|---|---|
+| MLP | **0.909** | 0.874 | 0.974 | **0.921** | 0.984 | **0.172** |
+| Hybrid CNN-LSTM | 0.902 | 0.872 | 0.963 | 0.915 | 0.979 | 0.173 |
+| Ensemble (F1-weighted soft voting) | 0.899 | 0.859 | 0.977 | 0.914 | 0.985 | 0.196 |
+| XGBoost | 0.890 | 0.848 | 0.977 | 0.908 | 0.985 | 0.215 |
+| Random Forest | 0.889 | 0.845 | 0.978 | 0.907 | 0.981 | 0.219 |
+| Logistic Regression (baseline) | 0.868 | 0.837 | 0.943 | 0.887 | 0.967 | 0.225 |
 
-### Gereksinimler
+Repeated 5 times with different seeds: MLP accuracy **0.909 ± 0.006** (95% CI 0.901–0.916).
 
-- Python 3.8+
-- Windows 10/11 (Windows toast bildirimleri için)
-- Admin yetkisi (Wi-Fi sniffing için)
+**Multi-class (10 classes)** – XGBoost is best with accuracy 0.715 and macro-F1 0.50. In the ensemble's per-class
+report large classes are recognised well (Generic F1 0.98, Reconnaissance 0.85, Exploits 0.69), while rare classes
+such as Analysis, Backdoor and Worms stay below 0.35 despite SMOTE oversampling.
 
-### Adımlar
+### Honest reading of the results
+- **Recall is high (~97%), but the false-positive rate is 17–22%.** UNSW-NB15's official test set has a different
+  distribution than the training set, which is why many published results that use a random split look much better.
+  Both split modes are supported (`--split official|random`) so the difference can be shown.
+- Tuning the decision threshold on validation data did **not** improve test results – another sign of the
+  train/test distribution shift, and a reason the live mode adds a locally trained anomaly model.
+- These numbers come from a single public lab dataset; performance on a real network must be measured separately.
 
-1. **Repository'yi klonlayın veya indirin**
+## Features
+| Area | What is implemented |
+|---|---|
+| Methodology | Official split kept; validation set for early stopping, ensemble weights and thresholds; SMOTE and preprocessing fitted on training data only (no leakage) |
+| Models | Logistic Regression, Decision Tree, Random Forest, XGBoost, LightGBM, MLP, hybrid CNN-LSTM, weighted soft-voting ensemble |
+| Statistics | Repeated runs with mean ± std, 95% confidence intervals, McNemar test, bootstrap |
+| Robustness | Data-poisoning experiment (label flipping) with a defence, after Jagielski et al. (2018) |
+| Feature selection | Binary Grey Wolf Optimizer compared with using all 42 features |
+| Live network mode | Npcap + Scapy capture, flow table, rule engine, Isolation Forest baseline of the local network |
+| Log analysis | SSH brute force and successful compromise, web attacks (SQLi, XSS, path traversal, command injection, scanners), Windows event 4625 |
+| Prevention | Severity-based auto-blocking with expiry; dry-run by default; never blocks the host's own IPs |
+| Web console | Dashboard, alerts with MITRE ATT&CK mapping, analyst workflow, IP search, reports (Excel/CSV/PDF), model retraining |
+| Security of the app itself | Password hashing, forced password change on first login, lockout after 5 failures, session timeout, CSRF tokens, security headers, audit log, API key for REST |
 
-2. **Virtual environment oluşturun** (önerilir)
+## Quick start (Windows)
+Requires **Python 3.11 (64-bit)**. Put the UNSW-NB15 CSV files in `data/raw/` (see the user guide), then double-click:
+
+| File | What it does |
+|---|---|
+| `1_KURULUM.bat` | creates the virtual environment and installs dependencies (first time only) |
+| `2_EGITIM.bat` | trains all models and writes reports to `artifacts/` (20–60 min) |
+| `3_ARAYUZ.bat` | starts the web console at http://127.0.0.1:5000 |
+| `4_MASAUSTU_KUR.bat` | optional: desktop shortcut and background start |
+
+Or from a terminal:
 ```bash
-python -m venv venv
-venv\Scripts\activate
-```
-
-3. **Bağımlılıkları yükleyin**
-```bash
+python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
+python -m scripts.train --task both          # train (UNSW-NB15)
+python -m scripts.train --dataset synthetic  # quick try without downloading data
+python run.py                                # web console
+pytest -q                                    # 47 tests
+```
+On first start two demo accounts are created (`admin`, `gozlemci`); the console forces a password change at first login.
+
+## Project structure
+```
+ids/            core: data loading, preprocessing, models, training, detection, rules, anomaly, prevention, database
+app/            Flask web console (views, auth, REST API, templates)
+scripts/        training, statistics, poisoning experiment, GWO feature selection, stream simulation, desktop install
+tests/          pytest suite (runs without TensorFlow; CNN-LSTM is skipped if TensorFlow is missing)
+notebooks/      exploratory data analysis of UNSW-NB15
+config.yaml     all settings: dataset, models, thresholds, live rules, prevention
 ```
 
-4. **CSV klasörünü hazırlayın**
-   - `CSV/train.csv` - Model eğitimi için
-   - `CSV/test.csv` - Test ve değerlendirme için
-   
-   Eğer CSV klasörü yoksa, `data/raw/` altındaki UNSW-NB15 dosyaları otomatik kullanılacaktır.
+## Limitations and next steps
+- Reduce the false-positive rate: per-network calibration, cost-sensitive training, alert aggregation.
+- Evaluate on a second dataset (CIC-IDS2017) to measure cross-dataset generalisation.
+- Encrypted traffic: add TLS metadata features (JA3/JA4 fingerprints, certificate data).
+- Replace polling capture with Zeek/Suricata as the sensor and keep this system as the analysis and response layer.
 
----
-
-## 📖 Kullanım
-
-### 1. Model Eğitimi
-
-#### RandomForest Modeli
-```bash
-python train_simple_ids.py
-```
-
-#### CNN-LSTM Modeli (Enhanced)
-```bash
-python train_cnn_lstm_enhanced.py
-```
-
-### 2. Ana Sistem Başlatma
-
-```bash
-python intelligent_ids.py
-```
-
-Sistem varsayılan olarak **DATASET** modunda başlar (sunum için uygun).
-
-### 3. Dashboard Erişimi
-
-Tarayıcıda açın:
-```
-http://127.0.0.1:8000/dashboard
-```
-
-### 4. Mod Değiştirme
-
-Dashboard üzerinden veya API ile:
-```bash
-# LIVE moduna geç
-curl -X POST http://127.0.0.1:8000/mode/LIVE
-
-# DATASET moduna geç
-curl -X POST http://127.0.0.1:8000/mode/DATASET
-
-# REPLAY moduna geç
-curl -X POST http://127.0.0.1:8000/mode/REPLAY
-```
-
-### 5. Akademik Metrikleri Hesaplama
-
-```bash
-python evaluate_metrics.py
-```
-
-Metrikler konsola yazdırılır ve `evaluation_metrics.json` dosyasına kaydedilir.
-
----
-
-## 📊 Akademik Değerlendirme
-
-### Metrikler
-
-Sistem aşağıdaki metrikleri hesaplar:
-
-- **Accuracy**: Genel doğruluk oranı
-- **Precision**: Pozitif tahminlerin doğruluğu
-- **Recall**: Gerçek pozitiflerin tespit oranı
-- **F1 Score**: Precision ve Recall'un harmonik ortalaması
-- **Confusion Matrix**: Detaylı sınıflandırma matrisi
-
-### Test Senaryosu
-
-1. `test.csv` dosyası yüklenir
-2. Her flow için tahmin yapılır
-3. Gerçek label'lar ile karşılaştırılır
-4. Metrikler hesaplanır ve raporlanır
-
----
-
-## 📁 Proje Yapısı
-
-```
-IDS-Project/
-├── CSV/                          # CSV dataset klasörü
-│   ├── train.csv                 # Eğitim verisi
-│   └── test.csv                  # Test verisi
-├── src/
-│   ├── core/                     # Core intelligence engine
-│   │   ├── data_source.py        # Veri kaynağı katmanı
-│   │   └── intelligence_engine.py # Akıllı zeka motoru
-│   ├── models/                   # ML/DL modelleri
-│   │   ├── cnn_lstm.py           # Basit CNN-LSTM
-│   │   └── cnn_lstm_enhanced.py  # Geliştirilmiş CNN-LSTM
-│   ├── flows/                    # Flow işleme
-│   │   ├── features.py           # Feature extraction
-│   │   └── flow_aggregator.py    # Flow aggregation
-│   ├── data/                     # Veri işleme
-│   │   ├── loader.py             # CSV loader
-│   │   ├── preprocess.py         # Ön işleme
-│   │   └── database.py           # Veritabanı
-│   └── evaluation/              # Değerlendirme
-│       └── metrics_calculator.py # Metrik hesaplama
-├── intelligent_ids.py           # Ana sistem
-├── intelligent_ids_dashboard.py  # Dashboard template
-├── train_cnn_lstm_enhanced.py   # CNN-LSTM eğitim
-├── evaluate_metrics.py          # Metrik hesaplama scripti
-├── requirements.txt              # Python bağımlılıkları
-└── README.md                     # Bu dosya
-```
-
----
-
-## 🔧 Teknik Detaylar
-
-### Offline Training + Online Inference
-
-- **Training**: `train.csv` üzerinden modeller eğitilir
-- **Inference**: Canlı trafik veya test verisi üzerinden tahmin yapılır
-- **Hybrid Approach**: ML ve DL modelleri birlikte kullanılır
-
-### Zaman Serisi Analizi
-
-- **Time-Series Buffer**: Son N flow'u buffer'da tutar
-- **Sequence Generation**: CNN-LSTM için sequence oluşturur
-- **Temporal Patterns**: Zaman serisi bağımlılıklarını yakalar
-
-### Feature Engineering
-
-8 temel feature:
-1. Source IP son okteti
-2. Destination IP son okteti
-3. Source port
-4. Destination port
-5. Protocol (normalize edilmiş)
-6. Duration
-7. Total bytes
-8. Total packets
-
-### Rule Engine
-
-- **Port Scan Detection**: Çok sayıda farklı port
-- **SYN Flood Detection**: Yüksek SYN paket sayısı
-- **DDoS Detection**: Çok yüksek paket hızı
-- **RST Spike Detection**: Anormal RST paket sayısı
-
----
-
-## 🎓 Akademik & Endüstriyel Dil
-
-### Kullanılan Terimler
-
-- **Multi-Source Intelligent IDS**: Çoklu kaynaklı akıllı IDS
-- **Offline Training + Online Inference**: Çevrimdışı eğitim, çevrimiçi çıkarım
-- **Time-Series Analysis**: Zaman serisi analizi
-- **CNN-LSTM Integration**: Evrişimli sinir ağı ve LSTM entegrasyonu
-- **Hybrid ML/DL Approach**: Hibrit makine öğrenmesi ve derin öğrenme yaklaşımı
-- **Real-time & Test Scenarios**: Gerçek zamanlı ve test senaryoları
-
-### Sunum İçin Öneriler
-
-1. **DATASET Mode**: Kontrollü test senaryoları için
-2. **REPLAY Mode**: Canlı simülasyon gösterimi için
-3. **LIVE Mode**: Gerçek zamanlı trafik analizi için
-
----
-
-## 📝 Notlar
-
-- Sistem, model dosyalarının yokluğunda da çalışır (fallback mekanizması)
-- Windows toast bildirimleri için `winotify` gerekir (opsiyonel)
-- Wi-Fi sniffing için admin yetkisi gerekir
-- CSV dosyaları otomatik algılanır ve normalize edilir
-
----
-
-## 🔮 Gelecek Geliştirmeler
-
-- [ ] Daha fazla saldırı tipi desteği
-- [ ] AutoML entegrasyonu
-- [ ] Distributed processing
-- [ ] Cloud deployment
-- [ ] Mobile app
-
----
-
-## 📄 Lisans
-
-Bu proje akademik/araştırma amaçlıdır.
-
----
-
-## 👥 Katkıda Bulunanlar
-
-Bu proje tamamen şahsım tarafından geliştirilmiştir.
-Email: maysamwazin@gmail.com
----
-
-**🛡️ Intelligent IDS - Akıllı Saldırı Tespit Sistemi**
+## References
+UNSW-NB15 (Moustafa & Slay, 2015) · IntruDTree (Sarker et al., 2020) · Jagielski et al., *Manipulating Machine
+Learning: Poisoning Attacks and Countermeasures* (2018) · AI@NTDS (Wang et al., 2022) · further sources in the user guide.

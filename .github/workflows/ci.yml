@@ -1,0 +1,23 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install (without TensorFlow - CNN-LSTM tests are skipped)
+        run: |
+          grep -v -E "^(tensorflow|jupyter)" requirements.txt > ci-requirements.txt
+          pip install -r ci-requirements.txt bandit
+      - name: Tests
+        run: pytest -q
+      - name: Security lint (Bandit, medium+ severity)
+        run: bandit -q -r ids app scripts run.py -ll -ii
